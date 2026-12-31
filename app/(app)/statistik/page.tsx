@@ -1,15 +1,15 @@
 ﻿'use client';
 
 import { BarChart3, PieChart } from 'lucide-react';
-import { useEffect, useState } from 'react';
-
-import AnimatedLoader from '@/components/ui/AnimatedLoader';
+import { useState } from 'react';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   PieChart as RechartsPie, Pie, Cell, Legend,
 } from 'recharts';
-import { toast } from 'sonner';
 
+import AnimatedLoader from '@/components/ui/AnimatedLoader';
+import LoadError from '@/components/ui/LoadError';
+import { useResource } from '@/hooks/useResource';
 import type { DashboardStats, MonthlyVisit } from '@/types';
 
 const COLORS = ['#14b8a6', '#0891b2', '#7c3aed', '#e11d48', '#d97706', '#0284c7', '#059669', '#db2777', '#22d3ee', '#0d9488'];
@@ -25,32 +25,14 @@ const GROUPS: { key: GroupKey; label: string; a: string; b: string }[] = [
 ];
 
 export default function StatistikPage() {
-  const [monthlyData, setMonthlyData] = useState<MonthlyVisit[]>([]);
-  const [stats, setStats] = useState<DashboardStats | null>(null);
-  const [loading, setLoading] = useState(true);
+  const year = new Date().getFullYear();
+  const trend = useResource<{monthlyData: MonthlyVisit[]}>('/api/dashboard?monthly=true&year=' + year);
+  const distribution = useResource<{stats: DashboardStats}>('/api/dashboard');
+  const monthlyData = trend.data?.monthlyData ?? [];
+  const stats = distribution.data?.stats;
+  const loading = trend.loading && distribution.loading;
   const [group, setGroup] = useState<GroupKey>('chemistry');
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const [dashRes, monRes] = await Promise.all([
-          fetch('/api/dashboard'),
-          fetch('/api/dashboard?monthly=true&year=' + new Date().getFullYear()),
-        ]);
-        if (!dashRes.ok) throw new Error();
-        const dash = await dashRes.json();
-        setStats(dash.stats);
-        if (monRes.ok) {
-          const mon = await monRes.json();
-          setMonthlyData(mon.monthlyData || []);
-        }
-      } catch {
-        toast.error('Gagal memuat data statistik');
-      } finally {
-        setLoading(false);
-      }
-    })();
-  }, []);
 
   const activeGroup = GROUPS.find(g => g.key === group)!;
 
@@ -91,10 +73,10 @@ export default function StatistikPage() {
             <div className="brutal-icon-sm bg-cyan-400 border-black dark:border-white">
               <BarChart3 size={15} strokeWidth={2.3} className="text-cyan-700 dark:text-cyan-300" />
             </div>
-            <span className="font-black text-sm tracking-wide text-black dark:text-white uppercase">Tren Bulanan</span>
+            <h2 className="font-black text-sm uppercase">Tren bulanan {year}</h2>
           </div>
           <div className="brutal-card p-5 mb-6">
-            {monthlyData.length === 0 ? (
+            {trend.error ? <LoadError subject="tren bulanan" retry={trend.retry} /> : trend.loading ? <p>Memuat tren…</p> : monthlyData.length === 0 ? (
               <div className="py-12 text-center text-slate-400 text-sm">Tidak ada data</div>
             ) : (
               <>
@@ -141,7 +123,7 @@ export default function StatistikPage() {
             <div className="brutal-icon-sm border-black dark:border-white" style={{ background: activeGroup.a }}>
               <PieChart size={15} strokeWidth={2.3} className="text-white" />
             </div>
-            <span className="font-black text-sm tracking-wide text-black dark:text-white uppercase">Distribusi Pemeriksaan</span>
+            <h2 className="font-black text-sm uppercase">Distribusi pemeriksaan (semua periode)</h2>
           </div>
           <div className="brutal-card p-5 mb-6">
             <label htmlFor="golongan" className="label-caps text-slate-500 dark:text-slate-400 mb-2 block">Golongan Pemeriksaan</label>
@@ -156,7 +138,7 @@ export default function StatistikPage() {
               ))}
             </select>
 
-            {pieData.length === 0 ? (
+            {distribution.error ? <LoadError subject="distribusi pemeriksaan" retry={distribution.retry} /> : distribution.loading ? <p>Memuat distribusi…</p> : pieData.length === 0 ? (
               <div className="py-12 text-center text-slate-400 text-sm">Belum ada data untuk golongan ini</div>
             ) : (
               <>

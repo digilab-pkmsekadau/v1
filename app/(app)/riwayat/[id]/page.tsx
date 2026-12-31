@@ -5,13 +5,16 @@ import {
   User, Stethoscope, Calendar, CreditCard, Loader2
 } from 'lucide-react';
 import { useParams, useRouter } from 'next/navigation';
-import { useEffect, useState, useCallback, Fragment } from 'react';
+import { useState, Fragment } from 'react';
 import { toast } from 'sonner';
 
+import AnimatedLoader from '@/components/ui/AnimatedLoader';
+import LoadError from '@/components/ui/LoadError';
+import { useResource } from '@/hooks/useResource';
+import type { LabConfig } from '@/hooks/useResource';
 import { isAbnormal, getNormalRangeText } from '@/lib/normal-ranges';
 import { PARAM_OPTIONS } from '@/lib/param-options';
 import { stripUnit } from '@/lib/utils';
-import AnimatedLoader from '@/components/ui/AnimatedLoader';
 // semua param flat
 const ALL_PARAMS = PARAM_OPTIONS.flatMap(g => g.params.map(p => ({ ...p, group: g.group })));
 
@@ -51,15 +54,15 @@ function LabValue({
   if (editMode) {
     if (param?.type === 'select' && param.opts) {
       return (
-        <select value={value} onChange={e => onChange(e.target.value)}
+        <select id={'hasil-' + paramKey} value={value} onChange={e => onChange(e.target.value)}
           className="w-full border-2 border-black dark:border-white rounded-lg px-2 py-1.5 text-sm bg-white dark:bg-zinc-800 focus:outline-none focus:shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] dark:focus:shadow-[2px_2px_0px_0px_rgba(255,255,255,1)]">
-          <option value="">— Pilih —</option>
+          <option value="">Pilih hasil</option>
           {param.opts.map(o => <option key={o} value={o}>{o}</option>)}
         </select>
       );
     }
     return (
-      <input
+      <input id={'hasil-' + paramKey}
         type="text"
         inputMode={param?.type === 'number' ? 'decimal' : 'text'}
         value={value}
@@ -72,7 +75,7 @@ function LabValue({
   return (
     <div className={`text-sm font-semibold flex items-center gap-1 ${abnormal ? 'text-red-600' : 'text-slate-800'}`}>
       {abnormal && <AlertTriangle size={13} className="text-red-500 flex-shrink-0" />}
-      <span>{value || '—'}</span>
+      <span>{value || 'Belum diisi'}</span>
       {abnormal && rangeText && (
         <span className="text-[10px] font-normal text-red-400 ml-1">({rangeText})</span>
       )}
@@ -85,32 +88,13 @@ export default function RiwayatDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
 
-  const [data, setData] = useState<ExamDetail | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { data: result, loading, error, retry: fetchDetail } = useResource<{data: ExamDetail}>('/api/examinations/' + id);
+  const data = result?.data;
   const [editMode, setEditMode] = useState(false);
   const [editData, setEditData] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
-  const [printCfg, setPrintCfg] = useState({ logo_url: '', doctor_signature: '', tech_signature: '', print_template: '' });
-
-  const fetchDetail = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch(`/api/examinations/${id}`);
-      if (!res.ok) throw new Error();
-      const json = await res.json();
-      setData(json.data);
-      fetch('/api/config').then(r => r.json()).then(c => setPrintCfg({
-        logo_url: c.logo_url || '', doctor_signature: c.doctor_signature || '',
-        tech_signature: c.tech_signature || '', print_template: c.print_template || '',
-      })).catch(() => {});
-    } catch {
-      toast.error('Gagal memuat detail pemeriksaan');
-    } finally {
-      setLoading(false);
-    }
-  }, [id]);
-
-  useEffect(() => { fetchDetail(); }, [fetchDetail]);
+  const config = useResource<LabConfig>('/api/config');
+  const printCfg = config.data ?? { logo_url: '', doctor_signature: '', tech_signature: '', print_template: '' };
 
   const startEdit = () => {
     if (!data) return;
@@ -162,8 +146,8 @@ export default function RiwayatDetailPage() {
   if (!data) {
     return (
       <div className="px-4 py-8 text-center">
-        <p className="text-slate-400 text-sm">Data tidak ditemukan.</p>
-        <button onClick={() => router.back()} className="mt-3 text-teal-600 text-sm font-semibold">← Kembali</button>
+        {error && error !== 404 ? <LoadError subject="hasil pemeriksaan" retry={fetchDetail} /> : <p>Pemeriksaan tidak ditemukan.</p>}
+        <a className="underline" href="/riwayat">Riwayat pemeriksaan</a>
       </div>
     );
   }
@@ -184,7 +168,8 @@ export default function RiwayatDetailPage() {
   return (
     <>
       {/* ── Print-only Layout ─────────────────────────────────── */}
-      <div className="hidden print:block text-black bg-white" style={{ fontFamily: '"Times New Roman", Times, serif' }}>
+      {!config.data && <p className="hidden print:block">Kop belum tersedia. Muat ulang konfigurasi sebelum mencetak.</p>}
+      <div className={config.data ? "hidden print:block text-black bg-white" : "hidden"} style={{ fontFamily: '"Times New Roman", Times, serif' }}>
         {/* Kop Surat — logo + header custom dari Settings bila ada */}
         <div className="flex items-center justify-center border-b-[3px] border-black pb-4 mb-6">
           {printCfg.logo_url ? (
@@ -308,8 +293,9 @@ export default function RiwayatDetailPage() {
       {/* ── Screen layout ─────────────────────────────────────── */}
       <div className="px-4 py-5 print:hidden animate-slide-up">
 
-        {/* Header / Toolbar */}
-        <div className="flex items-center justify-between mb-5 print:hidden">
+        {config.error && <LoadError subject="kop surat untuk cetak" retry={config.retry} />}
+        {config.loading && <p role="status">Memuat kop surat…</p>}
+        <div className="flex flex-wrap gap-2 items-center justify-between mb-5 print:hidden">
           <button onClick={() => router.back()}
             className="flex items-center gap-1.5 text-gray-500 dark:text-gray-400 hover:text-black dark:hover:text-white transition-colors text-sm font-black uppercase">
             <ArrowLeft size={16} /> Kembali
@@ -317,14 +303,14 @@ export default function RiwayatDetailPage() {
           <div className="flex items-center gap-2">
             {!editMode ? (
               <>
-                <button onClick={handlePrint}
+              <button disabled={!config.data} onClick={handlePrint}
                   className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-black uppercase border-2 border-black dark:border-white bg-white dark:bg-zinc-800 text-black dark:text-white shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] dark:shadow-[2px_2px_0px_0px_rgba(255,255,255,1)] hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[1px_1px_0px_0px_rgba(0,0,0,1)] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all">
-                  <Printer size={14} /> Print
+                <Printer size={14} /> Cetak
                 </button>
                 <button onClick={startEdit}
                   className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-black uppercase text-white border-2 border-black dark:border-white bg-orange-500 shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] dark:shadow-[2px_2px_0px_0px_rgba(255,255,255,1)] hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[1px_1px_0px_0px_rgba(0,0,0,1)] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all"
                   >
-                  <Pencil size={14} /> Edit
+                <Pencil size={14} /> Ubah
                 </button>
               </>
             ) : (
@@ -350,7 +336,7 @@ export default function RiwayatDetailPage() {
             <h1 className="text-lg font-black text-black dark:text-white uppercase">
               Detail Pemeriksaan
             </h1>
-            <span className="px-2 py-0.5 rounded-full text-xs font-black bg-orange-500 text-white border-2 border-black dark:border-white">
+            <span className="px-2 py-1 rounded-lg text-xs font-black bg-orange-500 text-black border-2 border-black dark:border-white">
               {data.no_urut}
             </span>
           </div>
@@ -371,23 +357,23 @@ export default function RiwayatDetailPage() {
           <div className="grid grid-cols-2 gap-y-2 gap-x-3 text-sm">
             <div>
               <div className="text-[10px] font-black text-gray-500 dark:text-gray-400 uppercase">Nama</div>
-              <div className="font-semibold text-slate-800">{data.patients?.nama ?? '—'}</div>
+              <div className="font-semibold">{data.patients?.nama || 'Belum diisi'}</div>
             </div>
             <div>
               <div className="text-[10px] font-black text-gray-500 dark:text-gray-400 uppercase">NIK</div>
-              <div className="text-slate-600">{data.patients?.nik || '—'}</div>
+              <div>{data.patients?.nik || 'Belum diisi'}</div>
             </div>
             <div>
               <div className="text-[10px] font-black text-gray-500 dark:text-gray-400 uppercase">Jenis Kelamin</div>
-              <div className="text-slate-600">{data.patients?.jenis_kelamin === 'L' ? 'Laki-Laki' : data.patients?.jenis_kelamin === 'P' ? 'Perempuan' : '—'}</div>
+              <div>{data.patients?.jenis_kelamin === 'L' ? 'Laki-laki' : data.patients?.jenis_kelamin === 'P' ? 'Perempuan' : 'Belum diisi'}</div>
             </div>
             <div className="col-span-2">
               <div className="text-[10px] font-black text-gray-500 dark:text-gray-400 uppercase">Alamat</div>
-              <div className="text-slate-600">{data.patients?.alamat || '—'}</div>
+              <div>{data.patients?.alamat || 'Belum diisi'}</div>
             </div>
             <div>
               <div className="text-[10px] font-black text-gray-500 dark:text-gray-400 uppercase">Tgl Lahir</div>
-              <div className="text-slate-600">{data.patients?.tgl_lahir || '—'}</div>
+              <div>{data.patients?.tgl_lahir || 'Belum diisi'}</div>
             </div>
           </div>
         </div>
@@ -406,21 +392,21 @@ export default function RiwayatDetailPage() {
               { label: 'Petugas', key: 'petugas', type: 'text' },
             ].map(field => (
               <div key={field.key}>
-                <div className="text-[10px] font-black text-gray-500 dark:text-gray-400 uppercase">{field.label}</div>
+                <label htmlFor={editMode ? field.key : undefined} className="text-xs font-bold">{field.label}</label>
                 {editMode ? (
                   field.type === 'select' ? (
-                    <select value={editData[field.key] ?? ''} onChange={e => setEditData(d => ({ ...d, [field.key]: e.target.value }))}
+                    <select id={field.key} value={editData[field.key] ?? ''} onChange={e => setEditData(d => ({ ...d, [field.key]: e.target.value }))}
                       className="w-full border-2 border-black dark:border-white rounded-lg px-2 py-1.5 text-sm bg-white dark:bg-zinc-800 focus:outline-none focus:shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] dark:focus:shadow-[2px_2px_0px_0px_rgba(255,255,255,1)]">
                       {(field.opts || []).map(o => <option key={o} value={o}>{o}</option>)}
                     </select>
                   ) : (
-                    <input type={field.type} value={editData[field.key] ?? ''}
+                    <input id={field.key} type={field.type} value={editData[field.key] ?? ''}
                       onChange={e => setEditData(d => ({ ...d, [field.key]: e.target.value }))}
                       className="w-full border-2 border-black dark:border-white rounded-lg px-2 py-1.5 text-sm bg-white dark:bg-zinc-800 focus:outline-none focus:shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] dark:focus:shadow-[2px_2px_0px_0px_rgba(255,255,255,1)]"
                     />
                   )
                 ) : (
-                  <div className="text-slate-700 font-medium">{(data[field.key] as string) || '—'}</div>
+                  <div className="font-medium">{(data[field.key] as string) || 'Belum diisi'}</div>
                 )}
               </div>
             ))}
@@ -442,10 +428,9 @@ export default function RiwayatDetailPage() {
               <div className="grid grid-cols-2 gap-y-3 gap-x-3">
                 {group.params.map(param => (
                   <div key={param.key}>
-                    <div className="text-[10px] font-bold text-slate-400 uppercase leading-tight mb-0.5">
-                      {param.label}
-                      {param.unit ? <span className="normal-case font-normal"> ({param.unit})</span> : ''}
-                    </div>
+                      <label htmlFor={editMode ? 'hasil-' + param.key : undefined} className="block text-xs font-bold leading-tight mb-1">
+                        {param.label} {param.unit && <span className="font-normal">({param.unit})</span>}
+                      </label>
                     <LabValue
                       paramKey={param.key}
                       value={getVal(param.key)}
@@ -465,9 +450,9 @@ export default function RiwayatDetailPage() {
           <div className="flex items-center justify-center gap-3 text-xs text-gray-500 dark:text-gray-400 font-bold">
             <CreditCard size={12} /> {data.status_biaya}
             <span>•</span>
-            <span>Petugas: {data.petugas || '—'}</span>
+            <span>Petugas: {data.petugas || 'Belum diisi'}</span>
             <span>•</span>
-            <span>Dokter: {data.dokter || '—'}</span>
+            <span>Dokter: {data.dokter || 'Belum diisi'}</span>
           </div>
         </div>
       </div>

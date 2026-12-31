@@ -8,19 +8,21 @@ import { toast } from 'sonner';
 import { z } from 'zod';
 
 import PatientAutocomplete, { type PatientSuggestion } from '@/components/input/PatientAutocomplete';
+import { useConfirm } from '@/components/ui/ConfirmDialog';
+import LoadError from '@/components/ui/LoadError';
+import { useResource } from '@/hooks/useResource';
+import type { LabConfig } from '@/hooks/useResource';
 import { isAbnormal, getNormalRangeText, isPositivePregnancy } from '@/lib/normal-ranges';
 import { PARAM_OPTIONS, ALL_PARAMS } from '@/lib/param-options';
 import { getTodayWIB } from '@/lib/utils';
 import type { FormInputData, ParamItem, StatusBiaya } from '@/types';
 
-// Daftar semua parameter lab (dikelompokkan)
-// Konstanta dipindah ke `lib/param-options.ts`. Lihat impor di atas.
 
 // Searchable Parameter Dropdown
 
 // Define Zod schema
 const patientSchema = z.object({
-  nama_pasien: z.string().min(1, 'Nama pasien wajib diisi'),
+  nama_pasien: z.string().trim().min(1, 'Nama pasien wajib diisi'),
   nik: z.string().optional(),
   jenis_kelamin: z.string().min(1, 'Jenis kelamin wajib dipilih'),
   alamat: z.string().optional(),
@@ -48,8 +50,10 @@ export default function InputPage() {
   // Nilai semua parameter: key -> value. Kosong = tidak disimpan (diabaikan saat submit).
   const [values, setValues] = useState<Record<string, string>>({});
   const [openGroups, setOpenGroups] = useState<string[]>(['Hematologi']);
-  const [dokters, setDokters] = useState<string[]>([]);
-  const [petugasList, setPetugasList] = useState<string[]>([]);
+  const confirm = useConfirm();
+  const config = useResource<LabConfig>('/api/config');
+  const dokters = config.data?.dokters ?? [];
+  const petugasList = config.data?.petugas ?? [];
   const [loading, setLoading] = useState(false);
   const [successNo, setSuccessNo] = useState<string | null>(null);
   const [matchedPatientId, setMatchedPatientId] = useState<string | null>(null);
@@ -85,15 +89,7 @@ export default function InputPage() {
 
   useEffect(() => {
     setValue('tgl_permintaan', getTodayWIB());
-    fetch('/api/config')
-      .then(r => r.json())
-      .then(data => {
-        setDokters(data.dokters || []);
-        setPetugasList(data.petugas || []);
-      })
-      .catch(() => toast.error('Gagal memuat data dokter/petugas'));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [setValue]);
 
   const setField = (field: keyof PatientFormData, value: string) => {
     setValue(field, value as unknown as PatientFormData[typeof field], { shouldValidate: true });
@@ -201,7 +197,13 @@ export default function InputPage() {
     }
   };
 
-  const handleReset = () => {
+  const handleReset = async () => {
+    const changed = filledCount || patient.nama_pasien || patient.nik || patient.alamat || patient.jenis_kelamin ||
+      patient.tgl_lahir || patient.dokter || patient.petugas || patient.status_biaya !== 'Umum' || patient.tgl_permintaan !== getTodayWIB();
+    if (changed && !await confirm({
+      title: 'Kosongkan formulir?', message: 'Identitas dan hasil yang belum disimpan akan hilang.',
+      confirmLabel: 'Kosongkan', variant: 'warning'
+    })) return;
     reset({
       nama_pasien: '', nik: '', jenis_kelamin: '', alamat: '', tgl_lahir: '',
       tgl_permintaan: getTodayWIB(), dokter: '', petugas: '', status_biaya: 'Umum'
@@ -251,7 +253,7 @@ export default function InputPage() {
           return `${info?.label ?? p.paramKey}: ${p.value}${info?.unit ? ' ' + info.unit : ''}`;
         });
         toast.warning(
-          `⚠️ NILAI KRITIS — ${patient.nama_pasien}\n${labels.join(', ')}`,
+          `Nilai kritis untuk ${patient.nama_pasien}\n${labels.join(', ')}`,
           { duration: 8000, description: 'Segera laporkan ke dokter perujuk.' }
         );
       } else {
@@ -352,7 +354,7 @@ export default function InputPage() {
               onClick={() => setDupDismissed(true)}
               className="text-xs font-bold text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 underline underline-offset-2 self-start"
             >
-              Bukan mereka — ini pasien baru
+                Gunakan data pasien baru
             </button>
           </div>
         </div>
@@ -380,13 +382,14 @@ export default function InputPage() {
                 </span>
               )}
             </label>
-            <PatientAutocomplete
-              id="nama-pasien"
+              {errors.nama_pasien && <span id="nama-error" className="field-error">{errors.nama_pasien.message}</span>}
+              <PatientAutocomplete errorId={errors.nama_pasien ? 'nama-error' : undefined}
+                id="nama-pasien"
               field="nama"
               value={patient.nama_pasien}
               onChange={(v) => { setField('nama_pasien', v); setMatchedPatientId(null); }}
               onSelect={handleSelectPatient}
-              placeholder="Nama pasien (ketik untuk cari riwayat)"
+                placeholder="Ketik nama pasien"
               className="brutal-input"
             />
           </div>
@@ -408,9 +411,10 @@ export default function InputPage() {
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="jk-pasien" className={`text-[11px] font-bold uppercase tracking-widest flex justify-between ${errors.jenis_kelamin ? "text-red-500" : "text-slate-400 dark:text-slate-500"}`}><span>Jenis Kelamin *</span>{errors.jenis_kelamin && <span className="text-[10px] text-red-500 normal-case tracking-normal">{errors.jenis_kelamin.message}</span>}</label>
+              <label htmlFor="jk-pasien" className="text-sm font-bold">Jenis kelamin *</label>
+              {errors.jenis_kelamin && <span className="field-error" id="jk-error">{errors.jenis_kelamin.message}</span>}
               <div className="relative">
-                <select id="jk-pasien" value={patient.jenis_kelamin || ""}
+                <select id="jk-pasien" value={patient.jenis_kelamin || ""} aria-invalid={!!errors.jenis_kelamin} aria-describedby={errors.jenis_kelamin ? 'jk-error' : undefined}
                   onChange={e => setField('jenis_kelamin', e.target.value)}
                   className="brutal-input appearance-none pr-10"
                 >
@@ -441,8 +445,9 @@ export default function InputPage() {
           {/* Tgl Permintaan + Status Biaya */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="flex flex-col gap-1">
-              <label htmlFor="tgl-permintaan" className={`text-[11px] font-bold uppercase tracking-widest flex justify-between ${errors.tgl_permintaan ? "text-red-500" : "text-slate-400 dark:text-slate-500"}`}><span>Tgl Permintaan *</span>{errors.tgl_permintaan && <span className="text-[10px] text-red-500 normal-case tracking-normal">{errors.tgl_permintaan.message}</span>}</label>
-              <input id="tgl-permintaan" type="date" value={patient.tgl_permintaan}
+              <label htmlFor="tgl-permintaan" className="text-sm font-bold">Tanggal permintaan *</label>
+              {errors.tgl_permintaan && <span className="field-error" id="tanggal-error">{errors.tgl_permintaan.message}</span>}
+              <input id="tgl-permintaan" type="date" value={patient.tgl_permintaan} aria-invalid={!!errors.tgl_permintaan} aria-describedby={errors.tgl_permintaan ? 'tanggal-error' : undefined}
                 onChange={e => setField('tgl_permintaan', e.target.value)}
                 className="brutal-input" />
             </div>
@@ -456,24 +461,28 @@ export default function InputPage() {
             </div>
           </div>
 
-          {/* Dokter */}
+          {config.loading && <p role="status">Memuat daftar dokter dan petugas…</p>}
+          {config.error && <LoadError subject="daftar dokter dan petugas" retry={config.retry} />}
+          {config.data && (!dokters.length || !petugasList.length) && <p role="alert">Daftar dokter atau petugas kosong. Hubungi admin untuk mengisinya.</p>}
           <div className="flex flex-col gap-1.5">
-            <label className={`text-[11px] font-bold uppercase tracking-widest flex justify-between ${errors.dokter ? "text-red-500" : "text-slate-400 dark:text-slate-500"}`}><span>Dokter Perujuk *</span>{errors.dokter && <span className="text-[10px] text-red-500 normal-case tracking-normal">{errors.dokter.message}</span>}</label>
-            <select value={patient.dokter}
+            <label htmlFor="dokter" className="text-sm font-bold">Dokter perujuk *</label>
+            {errors.dokter && <span className="field-error" id="dokter-error">{errors.dokter.message}</span>}
+            <select id="dokter" value={patient.dokter} aria-invalid={!!errors.dokter} aria-describedby={errors.dokter ? 'dokter-error' : undefined}
               onChange={e => setField('dokter', e.target.value)}
               className="brutal-input">
-              <option value="">— Pilih Dokter —</option>
+              <option value="">Pilih dokter</option>
               {dokters.map(d => <option key={d} value={d}>{d}</option>)}
             </select>
           </div>
 
           {/* Petugas */}
           <div className="flex flex-col gap-1.5">
-            <label className={`text-[11px] font-bold uppercase tracking-widest flex justify-between ${errors.petugas ? "text-red-500" : "text-slate-400 dark:text-slate-500"}`}><span>Petugas Pemeriksa *</span>{errors.petugas && <span className="text-[10px] text-red-500 normal-case tracking-normal">{errors.petugas.message}</span>}</label>
-            <select value={patient.petugas}
+            <label htmlFor="petugas" className="text-sm font-bold">Petugas pemeriksa *</label>
+            {errors.petugas && <span className="field-error" id="petugas-error">{errors.petugas.message}</span>}
+            <select id="petugas" value={patient.petugas} aria-invalid={!!errors.petugas} aria-describedby={errors.petugas ? 'petugas-error' : undefined}
               onChange={e => setField('petugas', e.target.value)}
               className="brutal-input">
-              <option value="">— Pilih Petugas —</option>
+              <option value="">Pilih petugas</option>
               {petugasList.map(p => <option key={p} value={p}>{p}</option>)}
             </select>
           </div>
@@ -491,7 +500,7 @@ export default function InputPage() {
           <span className="font-black text-sm text-black dark:text-white uppercase">Parameter Lab</span>
           {filledCount > 0 && (
             <span className="ml-auto text-xs bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-400 font-bold px-2.5 py-1 rounded-full border border-teal-100 dark:border-teal-900/40">
-              {filledCount} terisi — kosong tidak disimpan
+              {filledCount} terisi. Kolom kosong tidak disimpan.
             </span>
           )}
         </div>
@@ -542,7 +551,7 @@ export default function InputPage() {
                               onChange={e => setParamValue(param.key, e.target.value)}
                               className={`brutal-input ${abnormal ? '!border-red-400 !bg-red-50 dark:!bg-red-950/30' : ''} ${positive ? '!border-emerald-400 !bg-emerald-50 dark:!bg-emerald-950/30' : ''}`}
                             >
-                              <option value="">— Pilih —</option>
+                          <option value="">Pilih hasil</option>
                               {param.opts.map(o => <option key={o} value={o}>{o}</option>)}
                             </select>
                           ) : (
@@ -560,7 +569,7 @@ export default function InputPage() {
                             <div className="flex items-center gap-1.5 mt-0.5">
                               <AlertTriangle size={11} className="text-red-500 flex-shrink-0" />
                               <span className="text-[11px] font-semibold text-red-600">
-                                Nilai di luar batas normal — segera laporkan ke dokter
+                          Nilai di luar batas normal, segera laporkan ke dokter
                               </span>
                             </div>
                           )}
@@ -568,7 +577,7 @@ export default function InputPage() {
                             <div className="flex items-center gap-1.5 mt-0.5">
                               <CheckCircle2 size={11} className="text-emerald-500 flex-shrink-0" />
                               <span className="text-[11px] font-semibold text-emerald-600">
-                                Hasil positif — kehamilan terdeteksi
+                          Hasil positif, kehamilan terdeteksi
                               </span>
                             </div>
                           )}
@@ -588,7 +597,7 @@ export default function InputPage() {
         <button
           type="button"
           onClick={handleReset}
-          disabled={loading}
+            disabled={loading || ocrLoading}
           className="brutal-btn min-h-12 w-full py-3 sm:flex-1 disabled:opacity-50"
           
         >
@@ -597,8 +606,16 @@ export default function InputPage() {
         </button>
         <button
           type="button"
-          onClick={handleSubmit(onSubmitForm)}
-          disabled={loading}
+            onClick={handleSubmit(onSubmitForm, invalid => {
+              const ids = { nama_pasien: 'nama-pasien', jenis_kelamin: 'jk-pasien', tgl_permintaan: 'tgl-permintaan', dokter: 'dokter', petugas: 'petugas' };
+              const first = Object.entries(ids).find(([name]) => invalid[name as keyof PatientFormData]);
+              if (first) requestAnimationFrame(() => {
+                const field = document.getElementById(first[1]);
+                field?.focus({ preventScroll: true });
+                field?.scrollIntoView({ block: 'center' });
+              });
+            })}
+            disabled={loading || ocrLoading || !config.data}
           className="brutal-btn brutal-btn-action min-h-12 w-full py-3 sm:flex-[2] disabled:bg-gray-300 disabled:text-gray-800 disabled:cursor-not-allowed disabled:border-gray-800"
           
         >

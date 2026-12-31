@@ -1,10 +1,13 @@
 'use client';
 
 import { RefreshCw, TrendingUp, FlaskConical, Dna, Microscope, Download, TestTube, CalendarDays } from 'lucide-react';
-import { useEffect, useState, useCallback } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { useState } from 'react';
 import { toast } from 'sonner';
 
+import LoadError from '@/components/ui/LoadError';
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
+import { useResource } from '@/hooks/useResource';
 import { exportToExcel } from '@/lib/export';
 import { getStartOfMonth, getTodayWIB } from '@/lib/utils';
 import type { DashboardStats } from '@/types';
@@ -38,8 +41,14 @@ function DownloadMenu({
   const isOpen = openMenu === menuKey;
   const paramName = menuKey.replace('micro_', '');
   return (
-    <div className="relative">
+    <div className="relative" onKeyDown={event => {
+      if (event.key === 'Escape' && isOpen) {
+        setOpenMenu(null);
+        event.currentTarget.querySelector('button')?.focus();
+      }
+    }}>
       <button
+        aria-expanded={isOpen}
         onClick={() => setOpenMenu(isOpen ? null : menuKey)}
         aria-label={`Unduh data ${paramName}`}
         className="brutal-icon-sm bg-teal-700 border-black dark:border-white hover:translate-x-[1px] hover:translate-y-[1px] active:translate-x-[2px] active:translate-y-[2px]"
@@ -75,40 +84,33 @@ function DownloadMenu({
   );
 }
 
+function AccessNotice() {
+  const params = useSearchParams();
+  return params.get('akses') === 'admin'
+    ? <p role="status" className="mb-4 font-bold">Hanya admin yang dapat membuka pengaturan.</p>
+    : null;
+}
+
 export default function DashboardPage() {
   const today = getTodayWIB();
   const [startDate, setStartDate] = useState(getStartOfMonth());
   const [endDate, setEndDate] = useState(today);
-  const [stats, setStats] = useState<DashboardStats | null>(null);
-  const [loading, setLoading] = useState(true);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
-
-  const fetchDashboard = useCallback(async () => {
-    setLoading(true);
-    try {
-      const dashboardRes = await fetch(`/api/dashboard?start=${startDate}&end=${endDate}`);
-      if (!dashboardRes.ok) throw new Error();
-      const dashboardData = await dashboardRes.json();
-      setStats(dashboardData.stats);
-    } catch {
-      toast.error('Gagal memuat data dashboard');
-    } finally {
-      setLoading(false);
-    }
-  }, [startDate, endDate]);
-
-  useEffect(() => {
-    fetchDashboard();
-  }, [fetchDashboard]);
+  const invalid = !startDate || !endDate || startDate > endDate;
+  const { data, loading, error, retry: fetchDashboard } = useResource<{ stats: DashboardStats }>(
+    invalid ? null : `/api/dashboard?start=${startDate}&end=${endDate}`
+  );
+  const stats = data?.stats;
 
   useKeyboardShortcuts({ onRefresh: fetchDashboard });
 
   const handleDownload = async (param: string, filterMode: string) => {
     try {
-      toast.loading('Menyiapkan data export...');
+      toast.loading('Menyiapkan data untuk diunduh…');
       const res = await fetch(
         `/api/export?param=${encodeURIComponent(param)}&filter=${filterMode}&start=${startDate}&end=${endDate}`
       );
+      if (!res.ok) throw new Error();
       const data = await res.json();
       toast.dismiss();
       if (!data.data || data.data.length === 0) {
@@ -116,16 +118,16 @@ export default function DashboardPage() {
         return;
       }
       exportToExcel(data.data as ExportRow[], `Laporan_${param}_${filterMode}_${startDate}`);
-      toast.success(`${data.data.length} baris data diexport`);
+      toast.success(`${data.data.length} baris berhasil diekspor`);
     } catch {
       toast.dismiss();
-      toast.error('Gagal export data');
+      toast.error('Gagal mengunduh data. Coba lagi.');
     }
   };
 
   return (
     <div className="px-4 py-5 animate-slide-up">
-      {/* Header */}
+      <AccessNotice />
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="font-black text-2xl text-black dark:text-white tracking-tight uppercase">Dashboard</h1>
@@ -134,7 +136,7 @@ export default function DashboardPage() {
           </p>
         </div>
         <button
-          onClick={fetchDashboard}
+          disabled={invalid || loading} onClick={fetchDashboard}
           aria-label="Muat ulang data dashboard"
           className="brutal-icon-lg bg-teal-700 border-black dark:border-white hover:translate-x-[1px] hover:translate-y-[1px] active:translate-x-[3px] active:translate-y-[3px]"
         >
@@ -172,7 +174,8 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Summary Stats */}
+      {invalid ? <p role="alert">Isi kedua tanggal. Tanggal akhir harus sama atau setelah tanggal awal.</p> :
+        error ? <LoadError subject="ringkasan pemeriksaan" retry={fetchDashboard} /> : <>
       <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 mb-6">
         <div className="brutal-card p-4 bg-teal-700! border-black dark:border-white">
           <div className="flex items-center gap-2 mb-3">
@@ -186,7 +189,7 @@ export default function DashboardPage() {
               <span className="counter-animate">{stats?.today ?? 0}</span>
             )}
           </div>
-          <div className="text-xs text-white mt-1 font-bold">Pasien diperiksa</div>
+          <div className="text-xs text-white mt-1 font-bold">Pemeriksaan hari ini</div>
         </div>
 
         <div className="brutal-card p-4 bg-white! dark:bg-zinc-900! border-black dark:border-white">
@@ -226,7 +229,7 @@ export default function DashboardPage() {
                 <div className="font-mono-data text-2xl font-black tracking-tight text-teal-600 dark:text-teal-400">
                   <span className="counter-animate">{count}</span>
                 </div>
-                <div className="label-caps text-[10px] text-teal-500 dark:text-teal-300">terisi</div>
+                  <div className="label-caps text-xs text-teal-800 dark:text-teal-300">terisi</div>
                 <button
                   onClick={() => handleDownload(label, 'all_filled')}
                   aria-label={`Unduh data ${label}`}
@@ -349,7 +352,7 @@ export default function DashboardPage() {
                 <div className="font-mono-data text-2xl font-black tracking-tight text-rose-600 dark:text-rose-400">
                   <span className="counter-animate">{count}</span>
                 </div>
-                <div className="label-caps text-[10px] text-rose-500 dark:text-rose-300">terisi</div>
+                  <div className="label-caps text-xs text-rose-800 dark:text-rose-300">terisi</div>
                 <button
                   onClick={() => handleDownload(label, 'all_filled')}
                   aria-label={`Unduh data ${label}`}
@@ -397,7 +400,7 @@ export default function DashboardPage() {
           ) : null}
         </div>
       </div>
-
+      </>}
     </div>
   );
 }

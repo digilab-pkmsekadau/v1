@@ -52,7 +52,9 @@ export async function middleware(request: NextRequest) {
     if (isApiPath) {
       return NextResponse.json({ error: 'Tidak terautentikasi' }, { status: 401 });
     }
-    return NextResponse.redirect(new URL('/login', request.url));
+    const login = new URL('/login', request.url);
+    if (/^\/pasien\/[\w-]+$/.test(pathname)) login.searchParams.set('next', pathname);
+    return NextResponse.redirect(login);
   }
 
   const user = data.user;
@@ -99,10 +101,14 @@ export async function middleware(request: NextRequest) {
     if (isApiPath) {
       return NextResponse.json({ error: 'Akses ditolak' }, { status: 403 });
     }
-    return NextResponse.redirect(new URL('/dashboard', request.url));
+    return NextResponse.redirect(new URL('/dashboard?akses=admin', request.url));
   }
 
-  return response;
+  const forwarded = new Headers(request.headers);
+  forwarded.set('x-digilab-role', role);
+  const authorized = NextResponse.next({ request: { headers: forwarded } });
+  response.cookies.getAll().forEach(cookie => authorized.cookies.set(cookie));
+  return authorized;
 }
 
 export const config = {

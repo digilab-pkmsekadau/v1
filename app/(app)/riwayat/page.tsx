@@ -4,12 +4,14 @@ import {
   RefreshCw, Activity, FileSpreadsheet, ClipboardList, CalendarDays,
   ChevronDown, BarChart2, CheckCircle2
 } from 'lucide-react';
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 
 import HistoryTable from '@/components/dashboard/HistoryTable';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
+import LoadError from '@/components/ui/LoadError';
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
+import { useResource } from '@/hooks/useResource';
 import { exportMonthlyToExcel } from '@/lib/export';
 import { getTodayWIB } from '@/lib/utils';
 import type { HistoryRow } from '@/types';
@@ -26,18 +28,20 @@ interface MonthlyPreview {
 
 // Rentang tanggal (awal..akhir) untuk sebuah bulan "YYYY-MM".
 function monthRange(ym: string) {
-  const [y, m] = ym.split('-').map(Number);
-  const start = `${ym}-01`;
-  const end = new Date(y, m, 0).toISOString().slice(0, 10); // hari terakhir bulan
-  return { start, end };
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(ym)) return null;
+  const [year, month] = ym.split('-').map(Number);
+  const day = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return { start: ym + '-01', end: ym + '-' + day };
 }
 
 export default function RiwayatPage() {
   const today = getTodayWIB();
   const [filterMonth, setFilterMonth] = useState(today.slice(0, 7));
-  const { start: startDate, end: endDate } = monthRange(filterMonth);
-  const [history, setHistory] = useState<HistoryRow[]>([]);
-  const [loading, setLoading] = useState(true);
+  const range = monthRange(filterMonth);
+  const { data, error, loading, retry: fetchHistory } = useResource<{ history: HistoryRow[] }>(
+    range ? `/api/dashboard?start=${range.start}&end=${range.end}` : null
+  );
+  const history = data?.history ?? [];
   const [monthlyMonth, setMonthlyMonth] = useState(today.slice(0, 7));
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [exportingMonthly, setExportingMonthly] = useState(false);
@@ -45,23 +49,6 @@ export default function RiwayatPage() {
   const [showPreview, setShowPreview] = useState(false);
   const confirm = useConfirm();
 
-  const fetchHistory = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch(`/api/dashboard?start=${startDate}&end=${endDate}`);
-      if (!res.ok) throw new Error();
-      const data = await res.json();
-      setHistory(data.history);
-    } catch {
-      toast.error('Gagal memuat data riwayat');
-    } finally {
-      setLoading(false);
-    }
-  }, [startDate, endDate]);
-
-  useEffect(() => {
-    fetchHistory();
-  }, [fetchHistory]);
 
   // Reset preview saat bulan berubah
   useEffect(() => {
@@ -84,6 +71,8 @@ export default function RiwayatPage() {
       const res = await fetch(`/api/examinations/${examId}`, { method: 'DELETE' });
       if (!res.ok) throw new Error();
       toast.success('Data berhasil dihapus');
+      setMonthlyPreview(null);
+      setShowPreview(false);
       fetchHistory();
     } catch {
       toast.error('Gagal menghapus data');
@@ -95,6 +84,7 @@ export default function RiwayatPage() {
     setLoadingPreview(true);
     try {
       const res = await fetch(`/api/export/monthly?month=${monthlyMonth}`);
+      if (!res.ok) throw new Error();
       const json = await res.json();
       if (!json.data || json.data.length === 0) {
         toast.info('Tidak ada data pada bulan tersebut');
@@ -103,7 +93,7 @@ export default function RiwayatPage() {
       setMonthlyPreview(json);
       setShowPreview(true);
     } catch {
-      toast.error('Gagal memuat preview data');
+      toast.error('Gagal memuat pratinjau. Coba lagi.');
     } finally {
       setLoadingPreview(false);
     }
@@ -118,6 +108,7 @@ export default function RiwayatPage() {
       setExportingMonthly(true);
       try {
         const res = await fetch(`/api/export/monthly?month=${monthlyMonth}`);
+        if (!res.ok) throw new Error();
         const json = await res.json();
         if (!json.data || json.data.length === 0) {
           toast.info('Tidak ada data pada bulan tersebut');
@@ -125,7 +116,7 @@ export default function RiwayatPage() {
         }
         dataToExport = json.data;
       } catch {
-        toast.error('Gagal export rekap bulanan');
+        toast.error('Gagal mengunduh rekap bulanan. Coba lagi.');
         return;
       } finally {
         setExportingMonthly(false);
@@ -136,7 +127,7 @@ export default function RiwayatPage() {
     try {
       // Gunakan exportMonthlyToExcel yang support dynamic headers
       exportMonthlyToExcel(dataToExport!, `Rekap_Lab_${monthlyMonth}`);
-      toast.success(`${dataToExport!.length} baris berhasil diexport ke Excel`);
+      toast.success(`${dataToExport!.length} baris berhasil diekspor ke Excel`);
     } catch {
       toast.error('Gagal membuat file Excel');
     } finally {
@@ -166,6 +157,7 @@ export default function RiwayatPage() {
           </div>
         </div>
         <button
+          aria-label="Muat ulang riwayat" disabled={!range || loading}
           onClick={fetchHistory}
           className="w-11 h-11 rounded-xl border-2 border-black dark:border-white bg-white dark:bg-zinc-800 flex items-center justify-center shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] dark:shadow-[2px_2px_0px_0px_rgba(255,255,255,1)] hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[1px_1px_0px_0px_rgba(0,0,0,1)] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all cursor-pointer"
           
@@ -174,44 +166,31 @@ export default function RiwayatPage() {
         </button>
       </div>
 
-      {/* Filter Bulan — mengontrol tabel riwayat di bawah */}
-      <div className="brutal-card p-5 mb-5">
-        <div className="flex items-center gap-2 mb-4">
-          <CalendarDays size={14} className="text-teal-600 dark:text-teal-400" />
-          <h2 className="text-sm font-black text-black dark:text-white uppercase">Filter Bulan</h2>
-        </div>
-        <input
-          type="month"
-          value={filterMonth}
-          onChange={e => setFilterMonth(e.target.value)}
-          className="brutal-input w-full"
-        />
-      </div>
 
       {/* Rekap Bulanan — dengan Preview */}
       <div className="brutal-card p-5 mb-5">
         <div className="flex items-center gap-2 mb-4">
           <FileSpreadsheet size={14} className="text-teal-600 dark:text-teal-400" />
-          <h2 className="text-sm font-black text-black dark:text-white uppercase">Rekap Semua Parameter (Excel)</h2>
+          <h2 className="text-sm font-black uppercase">Rekap semua parameter (Excel)</h2>
         </div>
 
-        {/* Pilih bulan */}
-        <div className="flex gap-2 mb-3">
-          <input
+        <label htmlFor="bulan-rekap" className="mb-1 block text-sm font-bold">Bulan rekap Excel</label>
+        <div className="flex flex-col gap-2 mb-3 min-[440px]:flex-row">
+          <input id="bulan-rekap" disabled={loadingPreview || exportingMonthly}
             type="month" value={monthlyMonth}
             onChange={e => setMonthlyMonth(e.target.value)}
-            className="brutal-input flex-1"
+            className="brutal-input min-w-0 flex-1"
           />
           <button
             onClick={handlePreviewMonthly}
-            disabled={loadingPreview}
+            disabled={!monthRange(monthlyMonth) || loadingPreview || exportingMonthly}
             className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-black uppercase border-2 border-black dark:border-white bg-white dark:bg-zinc-800 text-black dark:text-white shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] dark:shadow-[2px_2px_0px_0px_rgba(255,255,255,1)] hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[1px_1px_0px_0px_rgba(0,0,0,1)] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none disabled:opacity-50 transition-all"
             
           >
             {loadingPreview
               ? <RefreshCw size={14} className="animate-spin" />
               : <BarChart2 size={14} />}
-            Preview
+            Pratinjau
           </button>
         </div>
 
@@ -235,7 +214,7 @@ export default function RiwayatPage() {
                   {monthlyPreview.total}
                 </div>
                 <div className="text-[10px] text-slate-400 dark:text-slate-500 font-bold uppercase tracking-widest">
-                  Pasien
+                  Pemeriksaan
                 </div>
               </div>
             </div>
@@ -243,7 +222,7 @@ export default function RiwayatPage() {
             {/* Parameter yang terisi */}
             <div className="px-4 py-3">
               <div className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-2.5">
-                Parameter yang terisi ({Object.keys(monthlyPreview.paramCounts).length} dari 50)
+                  Parameter terisi ({Object.keys(monthlyPreview.paramCounts).length})
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {Object.entries(monthlyPreview.paramCounts).map(([param, count]) => (
@@ -252,7 +231,7 @@ export default function RiwayatPage() {
                   >
                     <CheckCircle2 size={10} />
                     {param}
-                    <span className="text-teal-400 dark:text-teal-500 ml-0.5">({count})</span>
+                    <span className="ml-1">({count})</span>
                   </div>
                 ))}
               </div>
@@ -269,7 +248,7 @@ export default function RiwayatPage() {
                 {exportingMonthly
                   ? <RefreshCw size={15} className="animate-spin" />
                   : <FileSpreadsheet size={15} />}
-                Download Excel — {monthlyPreview.total} baris
+                Unduh {formatMonthLabel(monthlyMonth)} ({monthlyPreview.total} baris)
               </button>
             </div>
           </div>
@@ -279,14 +258,14 @@ export default function RiwayatPage() {
         {!showPreview && (
           <button
             onClick={handleMonthlyExport}
-            disabled={exportingMonthly}
+            disabled={!monthRange(monthlyMonth) || exportingMonthly || loadingPreview}
             className="w-full flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-black uppercase text-slate-900 border-2 border-black dark:border-white bg-orange-500 shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] dark:shadow-[3px_3px_0px_0px_rgba(255,255,255,1)] hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] active:translate-x-[3px] active:translate-y-[3px] active:shadow-none disabled:opacity-50 transition-all"
             
           >
             {exportingMonthly
               ? <RefreshCw size={15} className="animate-spin" />
               : <FileSpreadsheet size={15} />}
-            Ekspor Rekap Bulanan
+            {monthlyMonth ? 'Unduh ' + formatMonthLabel(monthlyMonth) : 'Pilih bulan rekap'}
           </button>
         )}
 
@@ -301,8 +280,7 @@ export default function RiwayatPage() {
         )}
       </div>
 
-      {/* History Table */}
-      <div className="mb-3 flex items-center gap-2">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
         <div className="brutal-badge">
           <Activity size={13} />
           <span>Riwayat Pemeriksaan</span>
@@ -311,9 +289,16 @@ export default function RiwayatPage() {
           <span className="brutal-badge !py-0.5 !px-2.5 !normal-case !tracking-normal !font-bold text-black dark:text-white">{history.length} data</span>
         )}
       </div>
-      <div className="brutal-card overflow-hidden mb-6">
-        <HistoryTable data={history} loading={loading} onDelete={handleDelete} />
-      </div>
+      <label className="mb-2 flex items-center gap-2 text-sm font-bold" htmlFor="bulan-riwayat">
+        <CalendarDays size={16} /> Bulan riwayat
+      </label>
+      <input id="bulan-riwayat" type="month" className="brutal-input mb-4 w-full" value={filterMonth}
+        onChange={e => setFilterMonth(e.target.value)} aria-invalid={!range} />
+      {!range ? <p role="alert">Pilih bulan untuk melihat riwayat.</p> :
+        error ? <LoadError subject="riwayat pemeriksaan" retry={fetchHistory} /> :
+        <div className="overflow-hidden rounded-2xl border-2 mb-6 bg-white dark:bg-zinc-900">
+          <HistoryTable key={filterMonth} data={history} loading={loading} onDelete={handleDelete} />
+        </div>}
     </div>
   );
 }

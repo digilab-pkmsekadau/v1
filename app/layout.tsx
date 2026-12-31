@@ -11,7 +11,7 @@ const plusJakarta = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  title: 'DigiLab Puskesmas',
+  title: { default: 'DigiLab Puskesmas', template: '%s · DigiLab' },
   description: 'Aplikasi pencatatan dan pelaporan hasil pemeriksaan laboratorium klinik',
   keywords: 'laboratorium, puskesmas, digilab, pemeriksaan, lab',
   manifest: '/manifest.json',

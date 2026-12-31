@@ -21,9 +21,12 @@ export async function GET(_req: NextRequest, { params }: RouteParams) {
       .from('patients')
       .select('*')
       .eq('id', id)
-      .single();
+      .maybeSingle();
 
-    if (pErr || !patient) {
+    if (pErr) {
+      return NextResponse.json({ error: 'Gagal memuat pasien' }, { status: 500 });
+    }
+    if (!patient) {
       return NextResponse.json({ error: 'Pasien tidak ditemukan' }, { status: 404 });
     }
 

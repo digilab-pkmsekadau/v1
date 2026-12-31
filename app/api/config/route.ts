@@ -77,25 +77,27 @@ export async function PUT(request: Request) {
 
     const db = createServerClient();
     const body = await request.json();
-    const key = typeof body.key === 'string' ? body.key : '';
-    const value = typeof body.value === 'string' ? body.value.trim().slice(0, 20000) : '';
-    if (!WRITABLE_CONFIG_KEYS.includes(key as (typeof WRITABLE_CONFIG_KEYS)[number])) {
-      return NextResponse.json({ error: 'key tidak valid' }, { status: 400 });
-    }
-    if ((key === 'logo_url' || key === 'doctor_signature' || key === 'tech_signature') && value) {
-      // Tolak javascript:/data: agar <img src> settings tidak jadi sink XSS.
-      if (!/^https?:\/\//i.test(value)) {
-        return NextResponse.json({ error: 'URL harus http(s)' }, { status: 400 });
+    // Save all four letterhead fields in a single database statement.
+    const entries = body.letterhead
+      ? [...OPTIONAL_CONFIG_KEYS].map(key => ({ key, value: body.letterhead[key] }))
+      : [{ key: body.key, value: body.value }];
+    const updated_at = new Date().toISOString();
+    const rows: { key: string; value: string; updated_at: string }[] = [];
+    for (const entry of entries) {
+      const { key } = entry;
+      if (!WRITABLE_CONFIG_KEYS.includes(key) || typeof entry.value !== 'string' || entry.value.length > 20000) {
+        return NextResponse.json({ error: 'Konfigurasi tidak valid' }, { status: 400 });
       }
+      const value = entry.value.trim();
+      if (key === 'logo_url' && value && (!URL.canParse(value) || !/^https?:\/\//i.test(value))) {
+        return NextResponse.json({ error: 'URL logo harus menggunakan HTTP atau HTTPS' }, { status: 400 });
+      }
+      if (!value && !OPTIONAL_CONFIG_KEYS.has(key)) {
+        return NextResponse.json({ error: 'value diperlukan' }, { status: 400 });
+      }
+      rows.push({ key, value, updated_at });
     }
-    if (!value && !OPTIONAL_CONFIG_KEYS.has(key)) {
-      return NextResponse.json({ error: 'value diperlukan' }, { status: 400 });
-    }
-
-    const { error } = await db
-      .from('config')
-      .update({ value, updated_at: new Date().toISOString() })
-      .eq('key', key);
+    const { error } = await db.from('config').upsert(rows, { onConflict: 'key' });
 
     if (error) {
       console.error('DB error:', error);

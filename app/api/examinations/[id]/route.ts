@@ -47,9 +47,12 @@ export async function GET(
       .from('examinations')
       .select('*, patients(*)')
       .eq('id', id)
-      .single();
+      .maybeSingle();
 
-    if (error || !data) {
+    if (error) {
+      return NextResponse.json({ error: 'Gagal memuat pemeriksaan' }, { status: 500 });
+    }
+    if (!data) {
       return NextResponse.json({ error: 'Data tidak ditemukan' }, { status: 404 });
     }
 

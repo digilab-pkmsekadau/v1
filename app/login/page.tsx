@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 
+import { useDarkMode } from '@/hooks/useDarkMode';
 import { createSupabaseBrowserClient } from '@/lib/supabase';
 
 function LabMark() {
@@ -25,6 +26,7 @@ function LabMark() {
 }
 
 export default function LoginPage() {
+  useDarkMode();
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -40,7 +42,7 @@ export default function LoginPage() {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email || !password) {
-      toast.error('Email dan password wajib diisi');
+      toast.error('Email dan kata sandi wajib diisi');
       return;
     }
 
@@ -51,14 +53,15 @@ export default function LoginPage() {
 
       if (error) {
         toast.error(error.message === 'Invalid login credentials'
-          ? 'Email atau password salah'
+          ? 'Email atau kata sandi salah'
           : error.message
         );
         return;
       }
 
       toast.success('Berhasil masuk!');
-      router.push('/dashboard');
+      const next = new URLSearchParams(window.location.search).get('next') ?? '';
+      router.replace(/^\/pasien\/[\w-]+$/.test(next) ? next : '/dashboard');
       router.refresh();
     } catch {
       toast.error('Koneksi bermasalah. Coba lagi.');
@@ -68,7 +71,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row bg-[#FAF9F6] dark:bg-zinc-950">
+    <main className="min-h-screen flex flex-col lg:flex-row bg-[#FAF9F6] dark:bg-zinc-950">
 
       {/* Panel identitas: teal klinis, tanpa dekorasi mengambang */}
       <div className="flex flex-col items-center justify-center text-center px-6 py-10 lg:w-[52%] lg:py-16 lg:px-12 bg-teal-700 border-b-4 lg:border-b-0 lg:border-r-4 border-black dark:border-white">
@@ -80,10 +83,10 @@ export default function LoginPage() {
           </div>
 
           <h1 className="text-4xl lg:text-6xl font-black tracking-tight text-white uppercase mb-2">DigiLab</h1>
-          <p className="text-white/90 text-sm lg:text-lg font-bold uppercase tracking-widest">Sistem Informasi Laboratorium</p>
-          <p className="text-white/70 text-xs font-bold tracking-widest uppercase mt-2">Puskesmas Sekadau</p>
+            <p className="text-white text-sm lg:text-lg font-bold uppercase tracking-wide">Sistem informasi laboratorium</p>
+            <p className="text-white text-xs font-bold uppercase mt-2">Puskesmas Sekadau</p>
 
-          <p className="hidden lg:block mt-8 max-w-xs text-white/80 text-sm leading-relaxed font-medium">
+            <p className="hidden lg:block mt-8 max-w-xs text-white text-sm leading-relaxed font-medium">
             Catat hasil lab, pantau tren pasien, dan unduh rekap. Satu alur, tanpa kertas tercecer.
           </p>
         </div>
@@ -120,7 +123,7 @@ export default function LoginPage() {
 
             {/* Password field */}
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="password" className="text-xs font-black text-gray-500 dark:text-gray-400 uppercase tracking-widest">Password</label>
+              <label htmlFor="password" className="text-sm font-bold">Kata sandi</label>
               <div className="flex items-center gap-2">
                 <Lock size={14} strokeWidth={2.5} className="text-teal-700 dark:text-teal-400 flex-shrink-0" aria-hidden="true" />
                 <input
@@ -133,10 +136,10 @@ export default function LoginPage() {
                   disabled={loading}
                   className="brutal-input flex-1"
                 />
-                <button
+                <button className="grid place-items-center rounded-lg hover:bg-teal-50 dark:hover:bg-zinc-800"
                   type="button"
                   onClick={() => setShowPass(!showPass)}
-                  aria-label={showPass ? 'Sembunyikan password' : 'Tampilkan password'}
+                  aria-label={showPass ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
                   aria-pressed={showPass}
                 >
                   {showPass ? <EyeOff size={14} className="text-black dark:text-white" /> : <Eye size={14} className="text-black dark:text-white" />}
@@ -172,6 +175,6 @@ export default function LoginPage() {
           </div>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

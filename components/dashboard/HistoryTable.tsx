@@ -56,17 +56,17 @@ export default function HistoryTable({ data, loading, onDelete }: Props) {
   return (
     <div>
       {/* Search */}
-      <div className="p-3 border-b border-slate-100/80 dark:border-slate-800/50">
+      <div className="p-3 border-b">
+        <label htmlFor="riwayat-cari" className="mb-2 block text-sm font-bold">Cari pasien, nomor urut, atau dokter</label>
         <div className="flex items-center gap-2 rounded-xl px-3 py-2.5 border-2 border-black dark:border-white bg-white dark:bg-zinc-900"
           
         >
           <Search size={14} className="text-slate-400 dark:text-slate-500" aria-hidden="true" />
           <input
-            type="text"
+            id="riwayat-cari" type="text"
             placeholder="Cari pasien, no urut, dokter..."
             value={search}
             onChange={e => handleSearch(e.target.value)}
-            aria-label="Cari pasien, no urut, atau dokter"
             className="flex-1 bg-transparent text-sm text-slate-700 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-600 focus:outline-none"
           />
         </div>
@@ -74,7 +74,7 @@ export default function HistoryTable({ data, loading, onDelete }: Props) {
 
       {/* Table */}
       <div className="overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="history-table w-full text-sm">
           <thead>
             <tr className="border-b-2 border-black dark:border-white"
               
@@ -109,20 +109,19 @@ export default function HistoryTable({ data, loading, onDelete }: Props) {
                   }}
                 >
                   <td className="py-3.5 px-3">
-                    <span className="inline-flex items-center justify-center min-w-[44px] h-7 px-2 rounded-lg text-[11px] font-black text-white bg-teal-600 border-2 border-black dark:border-white shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] dark:shadow-[2px_2px_0px_0px_rgba(255,255,255,1)]"
-                      
-                    >
+                    <span className="inline-flex items-center justify-center min-w-11 h-7 px-2 rounded-lg text-xs font-black text-white bg-teal-700 border-2 border-black dark:border-white">
                       {row.no}
                     </span>
                   </td>
                   <td className="py-3.5 px-3">
                     <div className="font-black text-black dark:text-white text-sm leading-tight">{row.nama}</div>
-                    <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">{row.biaya}</div>
+                    <div className="mt-1 text-xs text-slate-500">{row.biaya}</div>
+                    <time className="hidden max-[541px]:block text-xs">{row.tgl}</time>
                   </td>
                   <td className="py-3.5 px-3 text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap font-medium">{row.tgl}</td>
                   <td className="hidden md:table-cell py-3.5 px-3 text-xs text-slate-500 dark:text-slate-400 font-medium">{row.dokter}</td>
                   <td className="py-3.5 px-3">
-                    <div className="flex items-center justify-center gap-1.5 opacity-60 group-hover:opacity-100 transition-opacity duration-200">
+                  <div className="flex flex-wrap items-center justify-center gap-2">
                       {/* Tombol Detail */}
                       <button
                         onClick={() => router.push(`/riwayat/${row.exam_id}`)}
@@ -154,7 +153,7 @@ export default function HistoryTable({ data, loading, onDelete }: Props) {
 
       {/* Pagination */}
       {totalPages > 1 && (
-        <div className="flex items-center justify-between p-3.5 border-t border-slate-100/80 dark:border-slate-800/40">
+          <div className="flex flex-wrap gap-2 items-center justify-between p-3 border-t">
           <span className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold">{filtered.length} data</span>
           <div className="flex items-center gap-2">
             <button

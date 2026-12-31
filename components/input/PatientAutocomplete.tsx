@@ -27,6 +27,7 @@ interface Props {
   placeholder?: string;
   /** id unik untuk pasangan <label htmlFor> */
   id?: string;
+  errorId?: string;
   /** className tambahan untuk input */
   className?: string;
   inputMode?: 'text' | 'numeric' | 'decimal';
@@ -38,7 +39,7 @@ interface Props {
  * Memunculkan dropdown saat user mengetik ≥ 2 karakter.
  */
 export default function PatientAutocomplete({
-  field, value, onChange, onSelect, placeholder, className, inputMode, pattern, id,
+  field, value, onChange, onSelect, placeholder, className, inputMode, pattern, id, errorId,
 }: Props) {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -132,7 +133,7 @@ export default function PatientAutocomplete({
     <div ref={wrapRef} className="relative">
       <div className="relative">
         <input
-          id={id}
+          id={id} aria-invalid={!!errorId} aria-describedby={errorId}
           type="text"
           value={value}
           onChange={e => onChange(e.target.value)}
@@ -153,7 +154,7 @@ export default function PatientAutocomplete({
         <div className="absolute z-50 left-0 right-0 top-full mt-1 bg-white dark:bg-zinc-900 border-2 border-black dark:border-white rounded-xl shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] dark:shadow-[4px_4px_0px_0px_rgba(255,255,255,1)] overflow-hidden"
           style={{ maxHeight: 320 }}>
           <div className="px-3 py-2 text-[10px] font-black text-gray-600 dark:text-gray-300 uppercase tracking-widest bg-gray-100 dark:bg-zinc-800 flex items-center gap-1.5 border-b-2 border-black dark:border-white">
-            <History size={11} /> Pasien Ditemukan — {items.length} hasil
+            <History size={11} /> Pasien ditemukan ({items.length} hasil)
           </div>
           <div className="overflow-y-auto" style={{ maxHeight: 280 }}>
             {items.map((p, idx) => (
@@ -193,7 +194,7 @@ export default function PatientAutocomplete({
           </div>
           <div className="px-3 py-1.5 text-[10px] text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-zinc-800 border-t-2 border-black dark:border-white flex items-center justify-between font-bold">
             <span>↑↓ navigasi · Enter pilih · Esc tutup</span>
-            <button type="button" onClick={() => setOpen(false)} className="hover:text-slate-600">
+            <button type="button" aria-label="Tutup saran pasien" onClick={() => setOpen(false)} className="grid place-items-center">
               <X size={12} />
             </button>
           </div>

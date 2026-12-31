@@ -1,7 +1,9 @@
 ﻿'use client';
 
 import { Shield, Loader2, AlertCircle, CheckCircle, Trash2, Edit, Plus } from 'lucide-react';
-import { useEffect, useState } from 'react';
+
+import LoadError from '@/components/ui/LoadError';
+import { useResource } from '@/hooks/useResource';
 
 interface AuditEntry {
   id: string;
@@ -28,26 +30,9 @@ function timeAgo(date: string) {
 }
 
 export default function AuditLogPage() {
-  const [logs, setLogs] = useState<AuditEntry[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [tableExists, setTableExists] = useState(true);
-
-  useEffect(() => {
-    (async () => {
-      try {
-        const res = await fetch('/api/audit?limit=100');
-        const json = await res.json();
-        if (json.message?.includes('belum dibuat')) {
-          setTableExists(false);
-        }
-        setLogs(json.data ?? []);
-      } catch {
-        setLogs([]);
-      } finally {
-        setLoading(false);
-      }
-    })();
-  }, []);
+  const { data, error, loading, retry } = useResource<{ data: AuditEntry[]; message?: string }>('/api/audit?limit=100');
+  const logs = data?.data ?? [];
+  const tableExists = !data?.message?.includes('belum dibuat');
 
   return (
     <div className="px-4 py-5 animate-slide-up">
@@ -58,7 +43,7 @@ export default function AuditLogPage() {
           <Shield size={20} className="text-white" />
         </div>
         <div>
-          <h1 className="text-xl font-black text-black dark:text-white uppercase">Audit Log</h1>
+          <h1 className="text-xl font-black uppercase">Log aktivitas</h1>
           <p className="text-xs text-gray-500 dark:text-gray-400 font-bold">Riwayat perubahan data sistem</p>
         </div>
       </div>
@@ -69,7 +54,7 @@ export default function AuditLogPage() {
           <div className="flex gap-2">
             <AlertCircle size={16} className="text-amber-600 flex-shrink-0 mt-0.5" />
             <div>
-              <p className="text-sm font-bold text-amber-800">Tabel Audit Log Belum Dibuat</p>
+              <p className="text-sm font-bold">Tabel log aktivitas belum dibuat</p>
               <p className="text-xs text-amber-700 mt-1 leading-relaxed">
                 Jalankan SQL berikut di Supabase SQL Editor:
               </p>
@@ -91,7 +76,7 @@ CREATE POLICY "Allow all" ON audit_log USING (true) WITH CHECK (true);`}
         </div>
       )}
 
-      {loading ? (
+      {error ? <LoadError subject="log aktivitas" retry={retry} /> : !tableExists ? null : loading ? (
         <div className="flex justify-center py-10">
           <Loader2 size={24} className="animate-spin text-purple-500" />
         </div>
@@ -99,13 +84,13 @@ CREATE POLICY "Allow all" ON audit_log USING (true) WITH CHECK (true);`}
         <div className="brutal-card py-10 text-center">
           <CheckCircle size={32} className="mx-auto text-slate-200 mb-2" />
           <p className="text-sm font-bold text-slate-400">Belum ada aktivitas tercatat</p>
-          <p className="text-xs text-slate-300 mt-1">Log akan muncul di sini setelah ada perubahan data</p>
+          <p className="text-sm text-slate-600 mt-1">Log akan muncul setelah ada perubahan data.</p>
         </div>
       ) : (
         <div className="brutal-card overflow-hidden">
           <div className="px-4 py-2 bg-gray-100 dark:bg-zinc-800 border-b-2 border-black dark:border-white">
             <span className="text-[10px] font-black text-gray-600 dark:text-gray-300 uppercase tracking-widest">
-              {logs.length} aktivitas tercatat
+              Menampilkan {logs.length} aktivitas terbaru
             </span>
           </div>
           <div className="divide-y divide-slate-50">

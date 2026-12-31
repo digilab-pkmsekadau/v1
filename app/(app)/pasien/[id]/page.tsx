@@ -3,16 +3,17 @@
 import { ArrowLeft, QrCode, TrendingUp, ClipboardList, Eye } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useParams, useRouter } from 'next/navigation';
-import { useEffect, useState, useCallback } from 'react';
+import { useState } from 'react';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, Legend
 } from 'recharts';
-import { toast } from 'sonner';
 
+import AnimatedLoader from '@/components/ui/AnimatedLoader';
+import LoadError from '@/components/ui/LoadError';
+import { useResource } from '@/hooks/useResource';
 import { isAbnormal } from '@/lib/normal-ranges';
 import { ALL_PARAMS } from '@/lib/param-options';
-import AnimatedLoader from '@/components/ui/AnimatedLoader';
 
 // QR Code - lazy loaded (client only)
 const QRCodeSVG = dynamic(() => import('qrcode.react').then(m => m.QRCodeSVG), { ssr: false });
@@ -64,28 +65,12 @@ function parseNum(val?: string): number | null {
 export default function PasienDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const [patient, setPatient] = useState<Patient | null>(null);
-  const [exams, setExams] = useState<Examination[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { data, loading, error, retry } = useResource<{ patient: Patient; examinations: Examination[] }>('/api/patients/' + id);
+  const patient = data?.patient;
+  const exams = data?.examinations ?? [];
   const [tab, setTab] = useState<'riwayat' | 'trend' | 'qr'>('riwayat');
   const [selectedParams, setSelectedParams] = useState<string[]>(['gds', 'kolesterol']);
 
-  const fetchData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch(`/api/patients/${id}`);
-      if (!res.ok) throw new Error();
-      const json = await res.json();
-      setPatient(json.patient);
-      setExams(json.examinations ?? []);
-    } catch {
-      toast.error('Gagal memuat data pasien');
-    } finally {
-      setLoading(false);
-    }
-  }, [id]);
-
-  useEffect(() => { fetchData(); }, [fetchData]);
 
   // Build chart data — hanya param numerik yang ada nilainya
   const availableParams = TREND_PARAMS.filter(p =>
@@ -124,8 +109,8 @@ export default function PasienDetailPage() {
   if (!patient) {
     return (
       <div className="px-4 py-8 text-center">
-        <p className="text-slate-400 text-sm">Pasien tidak ditemukan.</p>
-        <button onClick={() => router.back()} className="mt-3 text-teal-600 text-sm font-semibold">← Kembali</button>
+        {error && error !== 404 ? <LoadError subject="data pasien" retry={retry} /> : <p>Pasien tidak ditemukan.</p>}
+        <a href="/pasien" className="inline-flex items-center min-h-11 underline">Daftar pasien</a>
       </div>
     );
   }
@@ -134,10 +119,9 @@ export default function PasienDetailPage() {
     <div className="px-4 py-5 animate-slide-up">
       {/* Header */}
       <div className="flex items-center gap-3 mb-5">
-        <button type="button" onClick={() => router.back()} aria-label="Kembali ke daftar pasien"
-          className="flex h-11 w-11 items-center justify-center rounded-lg border-2 border-black bg-white shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] transition-all hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[1px_1px_0px_0px_rgba(0,0,0,1)] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none dark:border-white dark:bg-zinc-800 dark:shadow-[2px_2px_0px_0px_rgba(255,255,255,1)]">
-          <ArrowLeft size={16} className="text-slate-600" />
-        </button>
+          <a href="/pasien" aria-label="Kembali ke daftar pasien" className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border-2">
+            <ArrowLeft size={16} />
+          </a>
         <div className="flex-1">
           <h1 className="text-lg font-black text-black dark:text-white leading-tight uppercase">{patient.nama}</h1>
           <p className="text-xs text-slate-400">{exams.length} kali pemeriksaan</p>
@@ -147,8 +131,8 @@ export default function PasienDetailPage() {
       {/* Patient Info Card */}
       <div className="brutal-card p-4 mb-4">
         <div className="flex items-start gap-3">
-          <div className="w-12 h-12 rounded-xl bg-teal-600 border-2 border-black dark:border-white flex items-center justify-center flex-shrink-0 shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] dark:shadow-[2px_2px_0px_0px_rgba(255,255,255,1)]">
-            <span className="text-white font-black text-lg">
+            <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl border-2 bg-slate-100 dark:bg-zinc-800">
+              <span className="font-black text-lg">
               {patient.nama.charAt(0).toUpperCase()}
             </span>
           </div>
@@ -180,17 +164,16 @@ export default function PasienDetailPage() {
         {[
           { key: 'riwayat', label: 'Riwayat', icon: ClipboardList },
           { key: 'trend',   label: 'Grafik',   icon: TrendingUp },
-          { key: 'qr',      label: 'QR Code',  icon: QrCode },
+          { key: 'qr', label: 'Kode QR', icon: QrCode },
         ].map(({ key, label, icon: Icon }) => (
           <button
             key={key}
             onClick={() => setTab(key as typeof tab)}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-2xl text-xs font-bold transition-all ${
-              tab === key
-                ? 'text-white shadow-md'
-                : 'bg-white border border-slate-200 text-slate-500 hover:bg-slate-50'
+            aria-pressed={tab === key}
+            className={`flex flex-1 items-center justify-center gap-1 rounded-xl border-2 text-xs font-bold transition-colors ${
+              tab === key ? 'bg-teal-700 text-white border-black dark:border-white'
+                : 'bg-white dark:bg-zinc-900 border-slate-300 dark:border-zinc-600 hover:border-teal-700'
             }`}
-            style={tab === key ? { background: 'linear-gradient(135deg, #0d9488, #0f766e)' } : {}}
           >
             <Icon size={13} />
             {label}
@@ -221,8 +204,8 @@ export default function PasienDetailPage() {
                         </span>
                       </div>
                       {abnormals.length > 0 && (
-                        <div className="mt-0.5 text-[11px] text-red-500 font-semibold">
-                          ⚠️ {abnormals.length} nilai abnormal
+                      <div className="mt-1 text-xs text-red-700 dark:text-red-300 font-semibold">
+                        {abnormals.length} nilai abnormal
                         </div>
                       )}
                       <div className="text-[11px] text-slate-400">{exam.dokter} • {exam.status_biaya}</div>
@@ -231,9 +214,9 @@ export default function PasienDetailPage() {
                       type="button"
                       onClick={() => router.push(`/riwayat/${exam.id}`)}
                       aria-label={`Lihat detail pemeriksaan ${exam.no_urut}`}
-                      className="flex h-11 w-11 items-center justify-center rounded-lg border-2 border-black bg-indigo-400 shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] transition-all hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[1px_1px_0px_0px_rgba(0,0,0,1)] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none dark:border-white dark:shadow-[2px_2px_0px_0px_rgba(255,255,255,1)]"
-                    >
-                      <Eye size={13} className="text-teal-600" />
+                    className="grid size-11 shrink-0 place-items-center rounded-xl border-2 border-black dark:border-white bg-teal-700"
+                  >
+                    <Eye size={18} className="text-white" />
                     </button>
                   </div>
                 );
@@ -264,12 +247,9 @@ export default function PasienDetailPage() {
                       onClick={() => setSelectedParams(prev =>
                         prev.includes(p.key) ? prev.filter(x => x !== p.key) : [...prev, p.key]
                       )}
-                      className={`px-2.5 py-1 rounded-xl text-xs font-bold transition-all border ${
-                        displayedParams.includes(p.key)
-                          ? 'text-white border-transparent'
-                          : 'border-slate-200 text-slate-500 bg-white'
-                      }`}
-                      style={displayedParams.includes(p.key) ? { background: p.color, borderColor: p.color } : {}}
+                  aria-pressed={displayedParams.includes(p.key)}
+                  className="flex items-center gap-2 px-3 rounded-xl text-xs font-bold border-2 aria-pressed:underline"
+                  style={{ borderColor: displayedParams.includes(p.key) ? p.color : 'transparent' }}
                     >
                       {p.label}
                     </button>
@@ -346,7 +326,7 @@ export default function PasienDetailPage() {
             <p className="font-bold text-slate-800 text-sm">{patient.nama}</p>
             {patient.nik && <p className="text-xs text-slate-400 mt-0.5">NIK: {patient.nik}</p>}
             <p className="text-[11px] text-slate-400 mt-2 max-w-[220px] leading-relaxed">
-              Scan QR code ini untuk membuka riwayat pemeriksaan pasien secara cepat
+              Pindai kode QR untuk membuka riwayat pasien setelah masuk.
             </p>
           </div>
           <button
@@ -367,7 +347,7 @@ export default function PasienDetailPage() {
             
           >
             <QrCode size={14} />
-            Download QR Code
+            Unduh kode QR
           </button>
         </div>
       )}
